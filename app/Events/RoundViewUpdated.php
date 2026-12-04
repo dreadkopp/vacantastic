@@ -28,8 +28,7 @@ class RoundViewUpdated implements ShouldBroadcastNow
         public float $lng,
         public int $zoom,
         public int $widthPx,
-    ) {
-    }
+    ) {}
 
     public function broadcastOn(): PrivateChannel
     {
@@ -41,6 +40,9 @@ class RoundViewUpdated implements ShouldBroadcastNow
         return 'round.view-updated';
     }
 
+    /**
+     * @return array<string, int|float|string>
+     */
     public function broadcastWith(): array
     {
         return [

@@ -25,11 +25,13 @@ class Guess extends Model
         'submitted_at' => 'datetime',
     ];
 
+    /** @return BelongsTo<Round, $this> */
     public function round(): BelongsTo
     {
         return $this->belongsTo(Round::class);
     }
 
+    /** @return BelongsTo<Player, $this> */
     public function player(): BelongsTo
     {
         return $this->belongsTo(Player::class);

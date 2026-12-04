@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\RoundStatus;
 use App\Events\RoundViewUpdated;
 use App\Models\Player;
 use App\Models\Room;
@@ -34,7 +35,7 @@ class RoundViewTest extends TestCase
             'target_lat' => 48.1351,
             'target_lng' => 11.5820,
             'duration' => 300,
-            'status' => 'playing',
+            'status' => RoundStatus::PLAYING,
             'started_at' => now(),
             'ends_at' => now()->addMinutes(5),
         ]);
@@ -54,19 +55,18 @@ class RoundViewTest extends TestCase
 
         $response->assertOk()->assertJson(['ok' => true]);
 
-        Event::assertDispatched(RoundViewUpdated::class, fn (RoundViewUpdated $e): bool =>
-            $e->round->id === $this->round->id
-            && $e->player->id === $this->player->id
-            && abs($e->lat - 48.1) < 1e-6
-            && abs($e->lng - 11.5) < 1e-6
-            && $e->zoom === 6
-            && $e->widthPx === 390
+        Event::assertDispatched(RoundViewUpdated::class, fn (RoundViewUpdated $event): bool => $event->round->id === $this->round->id
+            && $event->player->id === $this->player->id
+            && abs($event->lat - 48.1) < 1e-6
+            && abs($event->lng - 11.5) < 1e-6
+            && $event->zoom === 6
+            && $event->widthPx === 390
         );
     }
 
     public function test_view_is_rejected_when_the_round_is_not_playing(): void
     {
-        $this->round->update(['status' => 'finished']);
+        $this->round->update(['status' => RoundStatus::FINISHED]);
 
         $this->withHeader('X-Player-Token', $this->player->token)
             ->postJson("/api/rooms/{$this->room->uuid}/rounds/{$this->round->id}/view", [

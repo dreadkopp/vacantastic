@@ -21,12 +21,12 @@ class RevealExpiredRooms extends Command
      */
     protected $description = 'Reveal any playing rounds whose time limit has elapsed';
 
-    public function handle(RoundService $rounds): int
+    public function handle(RoundService $roundService): int
     {
-        $count = $rounds->revealExpired();
+        $revealedCount = $roundService->revealExpired();
 
-        if ($count > 0) {
-            $this->info("Revealed {$count} expired round(s).");
+        if ($revealedCount > 0) {
+            $this->info("Revealed {$revealedCount} expired round(s).");
         }
 
         return self::SUCCESS;

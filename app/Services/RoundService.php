@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\RoundStatus;
 use App\Events\RoomUpdated;
 use App\Events\RoundFinished;
 use App\Events\RoundGuessPlaced;
@@ -10,25 +11,25 @@ use App\Events\RoundStarted;
 use App\Models\Guess;
 use App\Models\Player;
 use App\Models\Round;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class RoundService
 {
-    public function __construct(protected GeoService $geo)
-    {
-    }
+    public function __construct(protected GeoService $geoService) {}
 
     /**
      * Start a round from the setup state. No-op unless the round is in setup.
      */
     public function startRound(Round $round): void
     {
-        if ($round->status !== 'setup') {
+        if ($round->status !== RoundStatus::SETUP) {
             return;
         }
 
-        $round->status = 'playing';
+        $round->status = RoundStatus::PLAYING;
         $round->started_at = now();
         $duration = $round->effectiveDuration();
         $round->ends_at = $duration > 0 ? now()->addSeconds($duration) : null;
@@ -44,7 +45,7 @@ class RoundService
      */
     public function submitGuess(Round $round, Player $player, float $lat, float $lng): Guess
     {
-        if ($round->status !== 'playing') {
+        if ($round->status !== RoundStatus::PLAYING) {
             throw new HttpException(409, 'This round is not accepting guesses.');
         }
 
@@ -66,8 +67,8 @@ class RoundService
         broadcast(new RoundGuessPlaced($round, $guess));
 
         // Reveal once every non-host player has submitted (the host never does).
-        $guessers = $round->room->players()->where('is_host', false)->count();
-        if ($guessers > 0 && $round->guesses()->count() >= $guessers) {
+        $guesserCount = $round->room->players()->where('is_host', false)->count();
+        if ($guesserCount > 0 && $round->guesses()->count() >= $guesserCount) {
             $this->revealRound($round);
         }
 
@@ -79,42 +80,41 @@ class RoundService
      */
     public function revealRound(Round $round): void
     {
-        if ($round->status === 'finished') {
+        if ($round->status === RoundStatus::FINISHED) {
             return;
         }
 
-        $hasTarget = $round->target_lat !== null && $round->target_lng !== null;
-        $guesses = $round->guesses()->get()->keyBy('player_id');
-
-        foreach ($round->room->players as $player) {
-            $guess = $guesses->get($player->id);
-
-            if (! $guess) {
-                continue; // No guess row; the player scores 0 (reflected in results()).
+        // Players without a guess row score 0 (reflected in Round::results()).
+        DB::transaction(function () use ($round): void {
+            foreach ($round->guesses as $guess) {
+                $this->scoreGuess($round, $guess);
             }
 
-            if ($hasTarget) {
-                $distance = $this->geo->distanceMeters(
-                    $round->target_lat,
-                    $round->target_lng,
-                    $guess->lat,
-                    $guess->lng,
-                );
-                $guess->distance = (int) round($distance);
-                $guess->score = $this->geo->scoreForDistance($distance);
-            } else {
-                $guess->distance = null;
-                $guess->score = 0;
-            }
-
-            $guess->save();
-        }
-
-        $round->status = 'finished';
-        $round->save();
+            $round->status = RoundStatus::FINISHED;
+            $round->save();
+        });
 
         broadcast(new RoundFinished($round));
         broadcast(new RoomUpdated($round->room));
+    }
+
+    protected function scoreGuess(Round $round, Guess $guess): void
+    {
+        if ($round->target_lat === null || $round->target_lng === null) {
+            $guess->distance = null;
+            $guess->score = 0;
+        } else {
+            $distanceMeters = $this->geoService->distanceMeters(
+                $round->target_lat,
+                $round->target_lng,
+                $guess->lat,
+                $guess->lng,
+            );
+            $guess->distance = (int) round($distanceMeters);
+            $guess->score = $this->geoService->scoreForDistance($distanceMeters);
+        }
+
+        $guess->save();
     }
 
     /**
@@ -122,16 +122,16 @@ class RoundService
      */
     public function revealExpired(): int
     {
-        $expired = Round::query()
-            ->where('status', 'playing')
+        $expiredRounds = Round::query()
+            ->where('status', RoundStatus::PLAYING)
             ->where('ends_at', '<', now())
             ->get();
 
-        foreach ($expired as $round) {
+        foreach ($expiredRounds as $round) {
             $this->revealRound($round);
         }
 
-        return $expired->count();
+        return $expiredRounds->count();
     }
 
     /**
@@ -143,19 +143,20 @@ class RoundService
      */
     public function cleanupOldPhotos(): int
     {
-        $stale = Round::query()
-            ->where(fn ($q) => $q->where('status', 'finished')->orWhere('duration', 0))
+        $staleRounds = Round::query()
+            ->where(fn (Builder $query): Builder => $query
+                ->where('status', RoundStatus::FINISHED)
+                ->orWhere('duration', 0))
             ->where('created_at', '<', now()->subWeek())
             ->get();
 
-        $removed = 0;
+        $removedCount = 0;
+        $disk = Storage::disk('local');
 
-        foreach ($stale as $round) {
+        foreach ($staleRounds as $round) {
             if (! $round->photo_path) {
                 continue;
             }
-
-            $disk = Storage::disk('local');
 
             if ($disk->exists($round->photo_path)) {
                 $disk->delete($round->photo_path);
@@ -165,9 +166,9 @@ class RoundService
             $round->photo_mime = null;
             $round->save();
 
-            $removed++;
+            $removedCount++;
         }
 
-        return $removed;
+        return $removedCount;
     }
 }

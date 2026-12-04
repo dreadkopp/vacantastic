@@ -4,23 +4,23 @@ namespace App\Services;
 
 class GeoService
 {
+    protected const EARTH_RADIUS_METERS = 6371000.0;
+
     /**
      * Great-circle distance between two coordinates, in meters (haversine).
      */
-    public function distanceMeters(float $lat1, float $lng1, float $lat2, float $lng2): float
+    public function distanceMeters(float $fromLat, float $fromLng, float $toLat, float $toLng): float
     {
-        $earthRadius = 6371000.0;
+        $fromLatRadians = deg2rad($fromLat);
+        $toLatRadians = deg2rad($toLat);
+        $latDeltaRadians = deg2rad($toLat - $fromLat);
+        $lngDeltaRadians = deg2rad($toLng - $fromLng);
 
-        $phi1 = deg2rad($lat1);
-        $phi2 = deg2rad($lat2);
-        $dPhi = deg2rad($lat2 - $lat1);
-        $dLambda = deg2rad($lng2 - $lng1);
+        $haversine = sin($latDeltaRadians / 2) ** 2
+            + cos($fromLatRadians) * cos($toLatRadians) * sin($lngDeltaRadians / 2) ** 2;
+        $centralAngle = 2 * atan2(sqrt($haversine), sqrt(1 - $haversine));
 
-        $a = sin($dPhi / 2) ** 2
-            + cos($phi1) * cos($phi2) * sin($dLambda / 2) ** 2;
-        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
-
-        return $earthRadius * $c;
+        return self::EARTH_RADIUS_METERS * $centralAngle;
     }
 
     /**
@@ -29,35 +29,40 @@ class GeoService
      */
     public function scoreForDistance(float $meters): int
     {
-        $km = $meters / 1000;
+        $kilometers = $meters / 1000;
+        $anchors = $this->scoreAnchors();
+        [$nearestDistance, $nearestScore] = $anchors[0];
 
-        // [distance in km, score] anchors, steepest drop first.
-        $anchors = [
-            [1, 5000],
-            [10, 1000],
-            [100, 100],
-            [1000, 5],
-        ];
-
-        if ($km <= $anchors[0][0]) {
-            return $anchors[0][1];
+        if ($kilometers <= $nearestDistance) {
+            return $nearestScore;
         }
 
-        foreach ($anchors as $i => [$distance, $score]) {
-            if ($km > $distance) {
-                continue;
+        for ($index = 1; $index < count($anchors); $index++) {
+            [$lowerDistance, $lowerScore] = $anchors[$index - 1];
+            [$upperDistance, $upperScore] = $anchors[$index];
+
+            if ($kilometers <= $upperDistance) {
+                $fraction = ($kilometers - $lowerDistance) / ($upperDistance - $lowerDistance);
+
+                return (int) round($lowerScore + $fraction * ($upperScore - $lowerScore));
             }
-
-            if ($km === $distance) {
-                return $score;
-            }
-
-            [$prevDistance, $prevScore] = $anchors[$i - 1];
-            $t = ($km - $prevDistance) / ($distance - $prevDistance);
-
-            return (int) round($prevScore + $t * ($score - $prevScore));
         }
 
         return 0;
+    }
+
+    /**
+     * [distance in km, score] anchors of the score ramp, by ascending distance.
+     *
+     * @return list<array{float, int}>
+     */
+    protected function scoreAnchors(): array
+    {
+        return [
+            [1.0, 5000],
+            [10.0, 1000],
+            [100.0, 100],
+            [1000.0, 5],
+        ];
     }
 }

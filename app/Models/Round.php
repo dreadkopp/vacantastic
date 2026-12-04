@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\RoundStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -26,13 +27,16 @@ class Round extends Model
         'duration' => 'int',
         'started_at' => 'datetime',
         'ends_at' => 'datetime',
+        'status' => RoundStatus::class,
     ];
 
+    /** @return BelongsTo<Room, $this> */
     public function room(): BelongsTo
     {
         return $this->belongsTo(Room::class, 'room_uuid', 'uuid');
     }
 
+    /** @return HasMany<Guess, $this> */
     public function guesses(): HasMany
     {
         return $this->hasMany(Guess::class);
@@ -65,7 +69,7 @@ class Round extends Model
         $totals = $this->room->totalScores();
 
         return $this->room->players
-            ->reject(fn (Player $p) => $p->is_host)
+            ->reject(fn (Player $player): bool => $player->is_host)
             ->map(function (Player $player) use ($guesses, $totals): array {
                 $guess = $guesses->get($player->id);
 
@@ -75,7 +79,7 @@ class Round extends Model
                     'lat' => $guess?->lat,
                     'lng' => $guess?->lng,
                     'distance' => $guess?->distance,
-                    'score' => $guess?->score ?? 0,
+                    'score' => $guess->score ?? 0,
                     'total' => $totals->get($player->id, 0),
                 ];
             })

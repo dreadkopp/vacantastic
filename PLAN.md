@@ -13,8 +13,8 @@ Runtime: **Laravel 13 on PHP 8.5**, real-time via **Laravel Reverb** (WebSocket)
 - **Map**: Leaflet 1.9.4 + OpenStreetMap tiles (no API key).
 - **EXIF**: exifr 7 (CDN UMD → `window.exifr`; `exifr.gps(file)` → `{latitude, longitude}` or `undefined`).
 - **Storage**: SQLite (WAL mode). Photos on the `local` (private) disk — never web-exposed directly.
-- **HTTP/WS edge**: the user's **Traefik** proxy (TLS termination + automatic WebSocket upgrade). No nginx, no php-fpm. The app runs `php artisan serve`; upgrade path to Octane later.
-- **Docker** (4 services): `app` (`php artisan serve`), `reverb` (`php artisan reverb:start`), `cache` (KeyDB), `scheduler` (`php artisan schedule:work`).
+- **HTTP/WS edge**: the user's **Traefik** proxy (TLS termination + automatic WebSocket upgrade). No nginx, no php-fpm. The app runs FrankenPHP (classic mode).
+- **Docker** (4 services): `app` (FrankenPHP `php-server`), `reverb` (`php artisan reverb:start`), `cache` (KeyDB), `scheduler` (`php artisan schedule:work`).
 
 ### Identity & access model
 - **Room** = a **UUIDv4** (`Str::uuid()`), used in URLs and as the channel name.
@@ -159,7 +159,7 @@ RUN composer install --no-dev --optimize-autoloader
 
 **`docker-compose.yml`** (4 services; all PHP services share the code bind mount + the SQLite file in `database/`; **no host ports** — Traefik routes everything). Use a compose variable `APP_DOMAIN` (e.g. `vacantastic.example.com`) and `TRAEFIK_NETWORK` (the name of the user's Traefik Docker network).
 
-- **`app`**: `build: .`; `command: php artisan serve --host=0.0.0.0 --port=80`; env `APP_URL=https://${APP_DOMAIN}`, `DB_CONNECTION=sqlite`, `DB_DATABASE=/var/www/app/database/database.sqlite`, `CACHE_STORE=redis`, `REDIS_HOST=cache`, `BROADCAST_CONNECTION=reverb`, `REVERB_HOST=reverb`, `REVERB_PORT=8080`, `REVERB_SCHEME=http`, `PHP_CLI_SERVER_WORKERS=4`; `volumes: [./:/var/www/app]`; `networks: [${TRAEFIK_NETWORK}]`; `depends_on: [cache]`; labels:
+- **`app`**: `build: .`; `command: frankenphp php-server --root public/ --listen :80`; env `APP_URL=https://${APP_DOMAIN}`, `DB_CONNECTION=sqlite`, `DB_DATABASE=/var/www/app/database/database.sqlite`, `CACHE_STORE=redis`, `REDIS_HOST=cache`, `BROADCAST_CONNECTION=reverb`, `REVERB_HOST=reverb`, `REVERB_PORT=8080`, `REVERB_SCHEME=http`; `volumes: [./:/var/www/app]`; `networks: [${TRAEFIK_NETWORK}]`; `depends_on: [cache]`; labels:
   ```
   traefik.enable=true
   traefik.http.routers.app.rule=Host(`${APP_DOMAIN}`) && !PathPrefix(`/app`)
@@ -204,7 +204,7 @@ Prereq: a Traefik instance on the same Docker network with a TLS cert for the do
 ## Assumptions & contingencies
 - **Traefik is the edge** (per user): the page is `https://<domain>` and the WS is `wss://<domain>/app` (no mixed-content block, no exposed Reverb port). The client derives the socket host/protocol from `location`, so no client change is needed if the domain or TLS setup differs. If the user's Traefik uses a non-default TLS entrypoint, set the `entrypoints` label to match (commonly `websecure`).
 - **`php:8.5-alpine` tag**: if that exact tag isn't published yet at build time, use the newest `php:8.5-alpine3.*` (Laravel 13 supports PHP 8.3–8.5).
-- **`artisan serve`** is dev-grade (worker pool via `PHP_CLI_SERVER_WORKERS=4`); fine for a party game. Upgrade path (not now): swap the `app` command for `php artisan octane:start` (Swoole) — the rest of the stack is unchanged.
+- **FrankenPHP** (classic mode, no worker state) serves HTTP; worker mode via Octane is an option if load ever demands it.
 - **Public channels** on purpose (room UUIDv4 + player token are the access control); no Laravel auth/Sanctum. If per-connection auth is wanted later, switch to `PrivateChannel` + a `routes/channels.php` callback that validates the token.
 - **SQLite concurrency**: app + scheduler both write; WAL + `busy_timeout=5000` covers party-game scale. A "database is locked" error is the signal to move to a MariaDB service (the hekate pattern).
 - **exifr `lite` build** reads JPEG + HEIC (the common vacation-photo formats); a photo with no readable GPS falls back to manual target entry, so no format is a hard blocker.

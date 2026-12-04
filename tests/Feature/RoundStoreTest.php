@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Player;
 use App\Models\Room;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -29,7 +30,10 @@ class RoundStoreTest extends TestCase
         $this->host = $this->room->players()->create(['name' => 'Host', 'token' => Str::random(40), 'is_host' => true]);
     }
 
-    private function createRound(?int $duration): TestResponse
+    /**
+     * @return TestResponse<JsonResponse>
+     */
+    protected function createRound(?int $duration): TestResponse
     {
         $payload = [
             'photo' => UploadedFile::fake()->image('photo.jpg'),

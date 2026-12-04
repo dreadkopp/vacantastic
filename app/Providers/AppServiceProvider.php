@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Player;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
@@ -34,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
         // token (X-Player-Token header or `token` query param). Exposing
         // that as a real Auth guard lets Laravel's broadcasting auth
         // (which requires a resolvable "user" for private channels) work.
-        Auth::viaRequest('player-token', function ($request) {
+        Auth::viaRequest('player-token', function (Request $request): ?Player {
             $token = $request->header('X-Player-Token') ?? $request->query('token');
 
             return $token ? Player::where('token', $token)->first() : null;

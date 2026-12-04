@@ -13,9 +13,7 @@ class RoundFinished implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
-    public function __construct(public Round $round)
-    {
-    }
+    public function __construct(public Round $round) {}
 
     public function broadcastOn(): Channel
     {
@@ -27,6 +25,9 @@ class RoundFinished implements ShouldBroadcastNow
         return 'round.finished';
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function broadcastWith(): array
     {
         $round = $this->round;

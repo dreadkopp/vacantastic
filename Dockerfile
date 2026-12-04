@@ -5,14 +5,14 @@
 # fallback vendor tree inside the image itself.
 FROM composer:2 AS composer
 
-FROM php:8.5-alpine
+# FrankenPHP serves HTTP for the app service (Caddy + embedded PHP, classic
+# mode, no worker state). The image also ships the regular php CLI, which the
+# reverb and scheduler services use.
+FROM dunglas/frankenphp:php8.5-alpine
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 # pcntl: Reverb's server command subscribes to process signals (SIGINT/SIGTERM).
-RUN apk add --no-cache autoconf g++ make \
-    && docker-php-ext-install pcntl \
-    && apk del autoconf g++ make \
-    && php -m | grep -q pcntl
+RUN install-php-extensions pcntl && php -m | grep -q pcntl
 
 WORKDIR /var/www/app
 

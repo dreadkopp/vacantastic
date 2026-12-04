@@ -22,9 +22,7 @@ class RoundGuessPlaced implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
-    public function __construct(public Round $round, public Guess $guess)
-    {
-    }
+    public function __construct(public Round $round, public Guess $guess) {}
 
     public function broadcastOn(): Channel
     {
@@ -36,6 +34,9 @@ class RoundGuessPlaced implements ShouldBroadcastNow
         return 'round.guess-placed';
     }
 
+    /**
+     * @return array<string, int|float|string>
+     */
     public function broadcastWith(): array
     {
         return [

@@ -1,6 +1,6 @@
 # Vacantastic — 4-service Docker stack, fronted by the existing Traefik proxy.
 #
-#   app        php artisan serve            → https://${APP_DOMAIN}          (Traefik, everything except /app)
+#   app        frankenphp                   → https://${APP_DOMAIN}          (Traefik, everything except /app)
 #   reverb     php artisan reverb:start     → wss://${APP_DOMAIN}/app        (Traefik, owns /app: WS + app broadcast pushes)
 #   scheduler  php artisan schedule:work    → internal (auto-reveals expired rounds)
 #   cache      KeyDB                        → internal (Laravel cache / Reverb scaling)
@@ -10,17 +10,30 @@
 # (storage/app/private/). No host ports are published — Traefik routes
 # everything. Set APP_DOMAIN and TRAEFIK_NETWORK in .env (compose reads it).
 
+# Shared runtime policy. Without a restart policy a single crash (OOM kill,
+# Reverb fatal, VPS/daemon restart) leaves the service down for good, and
+# Docker's default json-file logs grow without bound (the scheduler alone
+# writes a line every 30 s).
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   app:
+    <<: *runtime
     build: .
-    # --no-reload is required: in reload mode `artisan serve` strips the
-    # container environment from the spawned HTTP server process (only a
-    # small whitelist passes through), so the server would fall back to the
-    # local-dev values in the bind-mounted .env instead of the overrides above.
-    command: php artisan serve --host=0.0.0.0 --port=80 --no-reload
+    # Plain HTTP on :80; Traefik terminates TLS. Caddy's auto-HTTPS stays off
+    # because the listen address carries no hostname.
+    command: frankenphp php-server --root public/ --listen :80
     environment:
       APP_ENV: production
       APP_DEBUG: "false"
+      LOG_CHANNEL: daily
+      LOG_LEVEL: info
       APP_URL: https://${APP_DOMAIN}
       DB_CONNECTION: sqlite
       DB_DATABASE: /var/www/app/database/database.sqlite
@@ -35,7 +48,6 @@ services:
       # The client derives the socket port from location (443 via Traefik);
       # the .env value (8081, for local dev) must not leak into the page.
       REVERB_CLIENT_PORT: ""
-      PHP_CLI_SERVER_WORKERS: "4"
     volumes:
       - ./:/var/www/app
     networks:
@@ -59,11 +71,18 @@ services:
       traefik.http.services.app.loadbalancer.server.port: "80"
 
   reverb:
+    <<: *runtime
     build: .
     command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    # Every WebSocket is a file descriptor; the default soft limit (1024)
+    # makes Reverb refuse connections once it is reached.
+    ulimits:
+      nofile: 10000
     environment:
       APP_ENV: production
       APP_DEBUG: "false"
+      LOG_CHANNEL: daily
+      LOG_LEVEL: info
       APP_URL: https://${APP_DOMAIN}
       DB_CONNECTION: sqlite
       DB_DATABASE: /var/www/app/database/database.sqlite
@@ -101,11 +120,17 @@ services:
       traefik.http.services.reverb.loadbalancer.server.port: "8080"
 
   scheduler:
+    <<: *runtime
     build: .
     command: php artisan schedule:work
+    # The FrankenPHP base image ships a Caddy healthcheck; nothing serves HTTP here.
+    healthcheck:
+      disable: true
     environment:
       APP_ENV: production
       APP_DEBUG: "false"
+      LOG_CHANNEL: daily
+      LOG_LEVEL: info
       APP_URL: https://${APP_DOMAIN}
       DB_CONNECTION: sqlite
       DB_DATABASE: /var/www/app/database/database.sqlite
@@ -127,8 +152,9 @@ services:
         condition: service_healthy
 
   cache:
+    <<: *runtime
     image: eqalpha/keydb
-    command: ["--databases", "32"]
+    command: ["--databases", "32", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     networks:
       - traefik
     healthcheck:

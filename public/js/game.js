@@ -54,12 +54,12 @@
   }
 
   // ---------- helpers ----------
-  function me() { return state.players.find((p) => p.you) || null; }
-  function isHost() { return !!(me() && me().isHost); }
+  function currentPlayer() { return state.players.find((player) => player.you) || null; }
+  function isHost() { return !!(currentPlayer() && currentPlayer().isHost); }
 
-  function toast(msg) {
+  function toast(message) {
     if (!toastEl) return;
-    toastEl.textContent = msg;
+    toastEl.textContent = message;
     toastEl.classList.add('show');
     clearTimeout(toast._t);
     toast._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
@@ -71,12 +71,12 @@
     let payload;
     if (body instanceof FormData) payload = body;
     else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
-    const res = await fetch(path, { method, headers, body: payload });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Request failed (${res.status})`);
+    const response = await fetch(path, { method, headers, body: payload });
+    if (!response.ok) {
+      const errorPayload = await response.json().catch(() => ({}));
+      throw new Error(errorPayload.message || `Request failed (${response.status})`);
     }
-    return res.status === 204 ? null : res.json();
+    return response.status === 204 ? null : response.json();
   }
 
   // The photo URL needs the player's own token. The state endpoint already embeds
@@ -92,9 +92,9 @@
   function openLightbox(url) {
     if (!url || document.querySelector('.lightbox')) return;
 
-    const lb = document.createElement('div');
-    lb.className = 'lightbox';
-    lb.innerHTML = `
+    const lightbox = document.createElement('div');
+    lightbox.className = 'lightbox';
+    lightbox.innerHTML = `
       <div class="lb-bar">
         <button class="lb-btn" data-act="out" title="Zoom out">&minus;</button>
         <button class="lb-btn" data-act="in" title="Zoom in">+</button>
@@ -102,90 +102,90 @@
         <button class="lb-btn" data-act="close" title="Close">&times;</button>
       </div>
       <img src="${url}" alt="Photo">`;
-    document.body.appendChild(lb);
+    document.body.appendChild(lightbox);
 
-    const img = lb.querySelector('img');
-    let scale = 1, tx = 0, ty = 0;
-    const apply = () => { img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`; };
+    const img = lightbox.querySelector('img');
+    let scale = 1, translateX = 0, translateY = 0;
+    const apply = () => { img.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`; };
 
     // Zoom while keeping the point (cx, cy) — offset from the overlay center — fixed.
-    const zoomAt = (cx, cy, factor) => {
-      const next = Math.min(8, Math.max(1, scale * factor));
-      const f = next / scale;
-      tx = cx - (cx - tx) * f;
-      ty = cy - (cy - ty) * f;
+    const zoomAt = (offsetX, offsetY, zoomFactor) => {
+      const next = Math.min(8, Math.max(1, scale * zoomFactor));
+      const scaleFactor = next / scale;
+      translateX = offsetX - (offsetX - translateX) * scaleFactor;
+      translateY = offsetY - (offsetY - translateY) * scaleFactor;
       scale = next;
-      if (scale === 1) { tx = 0; ty = 0; }
+      if (scale === 1) { translateX = 0; translateY = 0; }
       apply();
     };
 
     const centerOffset = (clientX, clientY) => {
-      const r = lb.getBoundingClientRect();
-      return { x: clientX - (r.left + r.width / 2), y: clientY - (r.top + r.height / 2) };
+      const bounds = lightbox.getBoundingClientRect();
+      return { x: clientX - (bounds.left + bounds.width / 2), y: clientY - (bounds.top + bounds.height / 2) };
     };
 
-    lb.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const c = centerOffset(e.clientX, e.clientY);
-      zoomAt(c.x, c.y, e.deltaY < 0 ? 1.2 : 1 / 1.2);
+    lightbox.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const center = centerOffset(event.clientX, event.clientY);
+      zoomAt(center.x, center.y, event.deltaY < 0 ? 1.2 : 1 / 1.2);
     }, { passive: false });
 
     // Drag to pan; two-finger pinch to zoom (touch).
     const pointers = new Map();
     let pinchDist = null;
     let downOnBackground = false;
-    lb.addEventListener('pointerdown', (e) => {
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      downOnBackground = e.target === lb;
+    lightbox.addEventListener('pointerdown', (event) => {
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      downOnBackground = event.target === lightbox;
       // Capture only for drags on the image. Pointer capture retargets the
       // synthetic click to the overlay, which would otherwise close the lightbox.
-      if (!downOnBackground && e.target.tagName === 'IMG') {
-        try { lb.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      if (!downOnBackground && event.target.tagName === 'IMG') {
+        try { lightbox.setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
       }
     });
-    lb.addEventListener('pointermove', (e) => {
-      const prev = pointers.get(e.pointerId);
-      if (!prev) return;
+    lightbox.addEventListener('pointermove', (event) => {
+      const previousPosition = pointers.get(event.pointerId);
+      if (!previousPosition) return;
       if (pointers.size === 1) {
-        tx += e.clientX - prev.x;
-        ty += e.clientY - prev.y;
+        translateX += event.clientX - previousPosition.x;
+        translateY += event.clientY - previousPosition.y;
         apply();
       } else if (pointers.size === 2) {
-        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        const [a, b] = [...pointers.values()];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        const [firstPointer, secondPointer] = [...pointers.values()];
+        const pinchDistance = Math.hypot(firstPointer.x - secondPointer.x, firstPointer.y - secondPointer.y);
         if (pinchDist) {
-          const c = centerOffset((a.x + b.x) / 2, (a.y + b.y) / 2);
-          zoomAt(c.x, c.y, d / pinchDist);
+          const center = centerOffset((firstPointer.x + secondPointer.x) / 2, (firstPointer.y + secondPointer.y) / 2);
+          zoomAt(center.x, center.y, pinchDistance / pinchDist);
         }
-        pinchDist = d;
+        pinchDist = pinchDistance;
       }
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     });
-    const release = (e) => {
-      pointers.delete(e.pointerId);
+    const release = (event) => {
+      pointers.delete(event.pointerId);
       if (pointers.size < 2) pinchDist = null;
     };
-    lb.addEventListener('pointerup', release);
-    lb.addEventListener('pointercancel', release);
+    lightbox.addEventListener('pointerup', release);
+    lightbox.addEventListener('pointercancel', release);
 
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (event) => { if (event.key === 'Escape') close(); };
     const close = () => {
       document.removeEventListener('keydown', onKey);
-      lb.remove();
+      lightbox.remove();
     };
     document.addEventListener('keydown', onKey);
-    lb.addEventListener('click', (e) => { if (downOnBackground && e.target === lb) close(); });
-    lb.querySelector('[data-act="close"]').addEventListener('click', close);
-    lb.querySelector('[data-act="in"]').addEventListener('click', () => zoomAt(0, 0, 1.5));
-    lb.querySelector('[data-act="out"]').addEventListener('click', () => zoomAt(0, 0, 1 / 1.5));
-    lb.querySelector('[data-act="reset"]').addEventListener('click', () => { scale = 1; tx = 0; ty = 0; apply(); });
+    lightbox.addEventListener('click', (event) => { if (downOnBackground && event.target === lightbox) close(); });
+    lightbox.querySelector('[data-act="close"]').addEventListener('click', close);
+    lightbox.querySelector('[data-act="in"]').addEventListener('click', () => zoomAt(0, 0, 1.5));
+    lightbox.querySelector('[data-act="out"]').addEventListener('click', () => zoomAt(0, 0, 1 / 1.5));
+    lightbox.querySelector('[data-act="reset"]').addEventListener('click', () => { scale = 1; translateX = 0; translateY = 0; apply(); });
   }
 
-  function fmtDist(m) {
-    if (m == null) return '—';
-    if (m < 1000) return Math.round(m) + ' m';
-    return (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km';
+  function fmtDist(distance) {
+    if (distance == null) return '—';
+    if (distance < 1000) return Math.round(distance) + ' m';
+    return (distance / 1000).toFixed(distance < 10000 ? 2 : 1) + ' km';
   }
 
   function cleanup() {
@@ -206,14 +206,14 @@
       state.round = data.round;
       syncHostChannel();
       render();
-    } catch (e) {
-      if (e.message.includes('401') || /401/.test(e.message)) {
+    } catch (error) {
+      if (error.message.includes('401') || /401/.test(error.message)) {
         // Token invalid — force re-join.
         state.token = null;
         localStorage.removeItem('vacantastic:' + state.uuid);
         renderJoin();
       } else {
-        toast(e.message);
+        toast(error.message);
       }
     }
   }
@@ -237,44 +237,44 @@
         <p class="muted" id="join-err" style="color:var(--danger)"></p>
       </div>`;
     const input = document.getElementById('join-name');
-    const btn = document.getElementById('join-btn');
-    const errEl = document.getElementById('join-err');
+    const joinButton = document.getElementById('join-btn');
+    const joinError = document.getElementById('join-err');
     const doJoin = async () => {
       const name = input.value.trim();
-      if (!name) { errEl.textContent = 'Please enter a name.'; return; }
-      btn.disabled = true;
+      if (!name) { joinError.textContent = 'Please enter a name.'; return; }
+      joinButton.disabled = true;
       try {
-        const res = await api('POST', `/api/rooms/${state.uuid}/join`, { name });
-        state.token = res.token;
+        const response = await api('POST', `/api/rooms/${state.uuid}/join`, { name });
+        state.token = response.token;
         localStorage.setItem('vacantastic:' + state.uuid, state.token);
         connectWS();
         await loadState();
-      } catch (e) {
-        errEl.textContent = e.message;
-        btn.disabled = false;
+      } catch (error) {
+        joinError.textContent = error.message;
+        joinButton.disabled = false;
       }
     };
-    btn.addEventListener('click', doJoin);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
+    joinButton.addEventListener('click', doJoin);
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') doJoin(); });
     input.focus();
   }
 
   // ---------- players ----------
   function renderPlayers() {
-    const el = document.getElementById('players');
-    if (!el) return;
-    el.innerHTML = state.players.map((p) => `
-      <span class="chip ${p.submitted ? 'submitted' : ''}">
+    const playersList = document.getElementById('players');
+    if (!playersList) return;
+    playersList.innerHTML = state.players.map((player) => `
+      <span class="chip ${player.submitted ? 'submitted' : ''}">
         <span class="dot"></span>
-        <span class="${p.isHost ? 'host' : ''}">${escapeHtml(p.name)}</span>
-        ${p.isHost ? '<span class="host">host</span>' : ''}
-        ${p.you ? '<span class="you">you</span>' : ''}
-        ${!p.isHost ? `<span class="score">${p.totalScore || 0} pts</span>` : ''}
+        <span class="${player.isHost ? 'host' : ''}">${escapeHtml(player.name)}</span>
+        ${player.isHost ? '<span class="host">host</span>' : ''}
+        ${player.you ? '<span class="you">you</span>' : ''}
+        ${!player.isHost ? `<span class="score">${player.totalScore || 0} pts</span>` : ''}
       </span>`).join('');
   }
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
   }
 
   // Wires the #photo <img> (present in both the playing and finished views)
@@ -331,12 +331,12 @@
     // they are currently looking (a circle around each player's viewport).
     if (host) {
       if (Array.isArray(round.guesses)) {
-        for (const g of round.guesses) {
-          hostGuessMarkers.set(g.id, L.marker([g.lat, g.lng]).addTo(gameMap).bindTooltip(escapeHtml(g.name)));
+        for (const guess of round.guesses) {
+          hostGuessMarkers.set(guess.id, L.marker([guess.lat, guess.lng]).addTo(gameMap).bindTooltip(escapeHtml(guess.name)));
         }
       }
       if (Array.isArray(round.views)) {
-        for (const v of round.views) upsertViewCircle(v);
+        for (const view of round.views) upsertViewCircle(view);
       }
     }
     startTimer(round.endsAt);
@@ -362,10 +362,10 @@
     if (already) {
       myPin = { lat: already.lat, lng: already.lng };
       myMarker = L.marker([already.lat, already.lng]).addTo(gameMap);
-      const btn = document.getElementById('submit-btn');
-      if (btn) { btn.disabled = true; btn.textContent = 'Submitted ✓'; }
+      const submitButton = document.getElementById('submit-btn');
+      if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'Submitted ✓'; }
     } else {
-      gameMap.on('click', (e) => setMyPin(e.latlng.lat, e.latlng.lng));
+      gameMap.on('click', (event) => setMyPin(event.latlng.lat, event.latlng.lng));
     }
     // Let the host see where I am looking (throttled).
     startViewReporting();
@@ -386,28 +386,28 @@
     if (myMarker) myMarker.setLatLng([lat, lng]);
     else {
       myMarker = L.marker([lat, lng], { draggable: true }).addTo(gameMap);
-      myMarker.on('drag', () => { const p = myMarker.getLatLng(); myPin = { lat: p.lat, lng: p.lng }; });
+      myMarker.on('drag', () => { const point = myMarker.getLatLng(); myPin = { lat: point.lat, lng: point.lng }; });
     }
-    const btn = document.getElementById('submit-btn');
-    if (btn) btn.disabled = false;
+    const submitButton = document.getElementById('submit-btn');
+    if (submitButton) submitButton.disabled = false;
   }
 
   async function submitGuess() {
     if (!myPin) return;
-    const btn = document.getElementById('submit-btn');
-    btn.disabled = true;
-    btn.textContent = 'Submitting…';
+    const submitButton = document.getElementById('submit-btn');
+    submitButton.disabled = true;
+    submitButton.textContent = 'Submitting…';
     try {
       const pinWrapped = wrapLng(myPin.lat, myPin.lng);
       await api('POST', `/api/rooms/${state.uuid}/rounds/${state.round.id}/guess`, { lat: pinWrapped.lat, lng: pinWrapped.lng });
       // Lock the map; the reveal will arrive via the round.finished broadcast.
       if (myMarker) myMarker.dragging.disable();
       gameMap.off('click');
-      btn.textContent = 'Submitted ✓';
-    } catch (e) {
-      toast(e.message);
-      btn.disabled = false;
-      btn.textContent = 'Submit guess';
+      submitButton.textContent = 'Submitted ✓';
+    } catch (error) {
+      toast(error.message);
+      submitButton.disabled = false;
+      submitButton.textContent = 'Submit guess';
     }
   }
 
@@ -420,10 +420,10 @@
 
     const send = () => {
       if (!state.round || state.round.status !== 'playing') return;
-      const c = wrapLng(gameMap.getCenter().lat, gameMap.getCenter().lng);
+      const center = wrapLng(gameMap.getCenter().lat, gameMap.getCenter().lng);
       api('POST', `/api/rooms/${state.uuid}/rounds/${state.round.id}/view`, {
-        lat: c.lat,
-        lng: c.lng,
+        lat: center.lat,
+        lng: center.lng,
         zoom: gameMap.getZoom(),
         widthPx: gameMap.getSize().x,
       }).catch(() => { /* best effort — the host just misses an update */ });
@@ -446,11 +446,11 @@
   }
 
   function updateTally() {
-    const el = document.getElementById('tally');
-    if (!el || !state.round) return;
-    const guessers = state.players.filter((p) => !p.isHost);
-    const submitted = guessers.filter((p) => p.submitted).length;
-    el.textContent = `${submitted} of ${guessers.length} guessing`;
+    const tallyElement = document.getElementById('tally');
+    if (!tallyElement || !state.round) return;
+    const guessers = state.players.filter((player) => !player.isHost);
+    const submitted = guessers.filter((player) => player.submitted).length;
+    tallyElement.textContent = `${submitted} of ${guessers.length} guessing`;
   }
 
   // ---------- finished ----------
@@ -493,36 +493,36 @@
     gameMap = L.map('map');
     mapTiles().addTo(gameMap);
 
-    const pts = [];
+    const points = [];
     if (round.target) {
       L.marker([round.target.lat, round.target.lng], { icon: targetIcon(), zIndexOffset: 1000 })
         .addTo(gameMap).bindTooltip('True location', { permanent: false });
-      pts.push([round.target.lat, round.target.lng]);
+      points.push([round.target.lat, round.target.lng]);
     }
-    for (const r of round.results) {
-      if (r.lat != null && r.lng != null) {
-        L.marker([r.lat, r.lng]).addTo(gameMap)
-          .bindTooltip(`${escapeHtml(r.name)} — ${fmtDist(r.distance)}`);
-        pts.push([r.lat, r.lng]);
+    for (const result of round.results) {
+      if (result.lat != null && result.lng != null) {
+        L.marker([result.lat, result.lng]).addTo(gameMap)
+          .bindTooltip(`${escapeHtml(result.name)} — ${fmtDist(result.distance)}`);
+        points.push([result.lat, result.lng]);
       }
     }
-    if (pts.length > 1) gameMap.fitBounds(L.latLngBounds(pts).pad(0.35));
-    else if (pts.length === 1) gameMap.setView(pts[0], 6);
+    if (points.length > 1) gameMap.fitBounds(L.latLngBounds(points).pad(0.35));
+    else if (points.length === 1) gameMap.setView(points[0], 6);
   }
 
   function renderResultsTable() {
     const body = document.getElementById('results-body');
     if (!body) return;
-    const myId = me() ? me().id : null;
-    body.innerHTML = state.round.results.map((r, i) => {
-      const winner = i === 0 && r.score > 0;
-      const you = r.id === myId;
+    const myId = currentPlayer() ? currentPlayer().id : null;
+    body.innerHTML = state.round.results.map((result, index) => {
+      const winner = index === 0 && result.score > 0;
+      const you = result.id === myId;
       return `<tr class="${winner ? 'winner' : ''} ${you ? 'you-row' : ''}">
-        <td>${i + 1}</td>
-        <td>${escapeHtml(r.name)}${you ? ' <span class="you" style="color:var(--accent-2)">(you)</span>' : ''}</td>
-        <td>${fmtDist(r.distance)}</td>
-        <td>${r.score}</td>
-        <td>${r.total}</td>
+        <td>${index + 1}</td>
+        <td>${escapeHtml(result.name)}${you ? ' <span class="you" style="color:var(--accent-2)">(you)</span>' : ''}</td>
+        <td>${fmtDist(result.distance)}</td>
+        <td>${result.score}</td>
+        <td>${result.total}</td>
       </tr>`;
     }).join('');
   }
@@ -569,8 +569,8 @@
       if (document.getElementById('save-round')) document.getElementById('save-round').addEventListener('click', saveRound);
       initTargetMap();
     } else if (status === 'setup') {
-      const btn = document.getElementById('start-btn');
-      if (btn) btn.addEventListener('click', startRound);
+      const startButton = document.getElementById('start-btn');
+      if (startButton) startButton.addEventListener('click', startRound);
     }
   }
 
@@ -581,8 +581,8 @@
     targetMap = L.map('target-map');
     mapTiles().addTo(targetMap);
     targetMap.setView([20, 0], 2);
-    targetMap.on('click', (e) => {
-      target = { lat: e.latlng.lat, lng: e.latlng.lng };
+    targetMap.on('click', (event) => {
+      target = { lat: event.latlng.lat, lng: event.latlng.lng };
       updateTargetMarker();
     });
   }
@@ -591,8 +591,8 @@
     if (!target) return;
     if (targetMarker) targetMarker.setLatLng([target.lat, target.lng]);
     else targetMarker = L.marker([target.lat, target.lng]).addTo(targetMap);
-    const el = document.getElementById('target-coords');
-    if (el) el.textContent = `Target: ${target.lat.toFixed(5)}, ${target.lng.toFixed(5)}`;
+    const targetCoords = document.getElementById('target-coords');
+    if (targetCoords) targetCoords.textContent = `Target: ${target.lat.toFixed(5)}, ${target.lng.toFixed(5)}`;
   }
 
   async function onPhotoSelect(file, note) {
@@ -620,7 +620,7 @@
           return { lat: gps.latitude, lng: gps.longitude };
         }
       }
-    } catch (e) { /* fall through to manual entry */ }
+    } catch (error) { /* fall through to manual entry */ }
     return null;
   }
 
@@ -632,7 +632,7 @@
     if (isHeic && typeof window.heic2any === 'function') {
       try {
         src = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
-      } catch (e) {
+      } catch (error) {
         throw new Error('Could not read this HEIC photo. Try a JPEG or PNG instead.');
       }
     }
@@ -646,12 +646,12 @@
       img.onload = () => {
         URL.revokeObjectURL(url);
         const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
+        const width = Math.round(img.width * scale);
+        const height = Math.round(img.height * scale);
         const canvas = document.createElement('canvas');
-        canvas.width = w; canvas.height = h;
-        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-        canvas.toBlob((b) => resolve(b || file), 'image/jpeg', quality);
+        canvas.width = width; canvas.height = height;
+        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', quality);
       };
       img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
       img.src = url;
@@ -662,26 +662,26 @@
     const file = document.getElementById('round-photo').files[0];
     if (!file) { toast('Choose a photo first.'); return; }
     if (!target) { toast('Set the target location.'); return; }
-    const btn = document.getElementById('save-round');
-    btn.disabled = true;
-    btn.textContent = 'Preparing photo…';
+    const saveButton = document.getElementById('save-round');
+    saveButton.disabled = true;
+    saveButton.textContent = 'Preparing photo…';
     try {
       const blob = await preparePhoto(file);
-      btn.textContent = 'Saving…';
-      const fd = new FormData();
-      fd.append('photo', blob, (file.name.replace(/\.\w+$/, '') || 'photo') + '.jpg');
+      saveButton.textContent = 'Saving…';
+      const formData = new FormData();
+      formData.append('photo', blob, (file.name.replace(/\.\w+$/, '') || 'photo') + '.jpg');
       const targetWrapped = wrapLng(target.lat, target.lng);
-      fd.append('lat', targetWrapped.lat);
-      fd.append('lng', targetWrapped.lng);
-      fd.append('duration', document.getElementById('duration').value);
-      await api('POST', `/api/rooms/${state.uuid}/rounds`, fd);
+      formData.append('lat', targetWrapped.lat);
+      formData.append('lng', targetWrapped.lng);
+      formData.append('duration', document.getElementById('duration').value);
+      await api('POST', `/api/rooms/${state.uuid}/rounds`, formData);
       toast('Round saved.');
       // The room.updated broadcast will re-render; also refresh for snappiness.
       loadState();
-    } catch (e) {
-      toast(e.message);
-      btn.disabled = false;
-      btn.textContent = 'Save round';
+    } catch (error) {
+      toast(error.message);
+      saveButton.disabled = false;
+      saveButton.textContent = 'Save round';
     }
   }
 
@@ -689,33 +689,33 @@
     try {
       await api('POST', `/api/rooms/${state.uuid}/rounds/${state.round.id}/start`);
       loadState();
-    } catch (e) { toast(e.message); }
+    } catch (error) { toast(error.message); }
   }
 
   async function reveal() {
     try {
       await api('POST', `/api/rooms/${state.uuid}/rounds/${state.round.id}/reveal`);
       loadState();
-    } catch (e) { toast(e.message); }
+    } catch (error) { toast(error.message); }
   }
 
   // ---------- timer ----------
   function startTimer(endsAt) {
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
-    const el = document.getElementById('timer');
-    if (!el) return;
+    const timerElement = document.getElementById('timer');
+    if (!timerElement) return;
     if (!endsAt) {
-      el.textContent = '∞';
-      el.classList.remove('warn');
+      timerElement.textContent = '∞';
+      timerElement.classList.remove('warn');
       return;
     }
     const end = new Date(endsAt).getTime();
     const tick = () => {
       const remain = Math.max(0, Math.round((end - Date.now()) / 1000));
-      const m = Math.floor(remain / 60);
-      const s = remain % 60;
-      el.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-      el.classList.toggle('warn', remain <= 10);
+      const minutes = Math.floor(remain / 60);
+      const seconds = remain % 60;
+      timerElement.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+      timerElement.classList.toggle('warn', remain <= 10);
       if (remain <= 0) {
         clearInterval(timerInterval);
         timerInterval = null;
@@ -748,17 +748,17 @@
       auth: { headers: { 'X-Player-Token': state.token } },
     });
 
-    const ch = pusher.subscribe('room-' + state.uuid);
-    ch.bind('room.updated', () => loadState());
-    ch.bind('round.started', () => loadState());
-    ch.bind('round.finished', () => loadState());
-    ch.bind('round.guess-submitted', (data) => {
+    const roomChannel = pusher.subscribe('room-' + state.uuid);
+    roomChannel.bind('room.updated', () => loadState());
+    roomChannel.bind('round.started', () => loadState());
+    roomChannel.bind('round.finished', () => loadState());
+    roomChannel.bind('round.guess-submitted', (data) => {
       if (state.round && data.roundId === state.round.id) {
-        const el = document.getElementById('tally');
-        if (el) el.textContent = `${data.submitted} of ${data.total} submitted`;
+        const tallyElement = document.getElementById('tally');
+        if (tallyElement) tallyElement.textContent = `${data.submitted} of ${data.total} submitted`;
       }
     });
-    ch.bind('subscription_succeeded', () => { /* connected */ });
+    roomChannel.bind('subscription_succeeded', () => { /* connected */ });
   }
 
   // The host subscribes to a private channel to watch pins live.
@@ -790,8 +790,8 @@
     if (!gameMap.getBounds().contains(marker.getLatLng())) {
       gameMap.fitBounds(gameMap.getBounds().extend(marker.getLatLng()).pad(0.3));
     }
-    const el = document.getElementById('tally');
-    if (el) el.textContent = `${data.submitted} of ${data.total} submitted`;
+    const tallyElement = document.getElementById('tally');
+    if (tallyElement) tallyElement.textContent = `${data.submitted} of ${data.total} submitted`;
   }
 
   // ---------- host view circles ----------
@@ -800,8 +800,8 @@
   const VIEW_COLORS = ['#2dd4bf', '#ff8a3d', '#f472b6', '#a78bfa', '#facc15', '#4ade80', '#60a5fa', '#fb923c'];
 
   function viewColor(playerId) {
-    const idx = state.players.findIndex((p) => p.id === playerId);
-    return VIEW_COLORS[(idx < 0 ? 0 : idx) % VIEW_COLORS.length];
+    const playerIndex = state.players.findIndex((player) => player.id === playerId);
+    return VIEW_COLORS[(playerIndex < 0 ? 0 : playerIndex) % VIEW_COLORS.length];
   }
 
   // Web Mercator: meters per screen pixel at a given latitude and zoom level.
@@ -809,19 +809,19 @@
     return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
   }
 
-  function upsertViewCircle(v) {
-    if (!gameMap || v.lat == null || v.lng == null) return;
-    const zoom = v.zoom ?? gameMap.getZoom();
-    const widthPx = v.widthPx || gameMap.getSize().x;
-    const radius = metersPerPixel(v.lat, zoom) * (widthPx / 2);
+  function upsertViewCircle(view) {
+    if (!gameMap || view.lat == null || view.lng == null) return;
+    const zoom = view.zoom ?? gameMap.getZoom();
+    const widthPx = view.widthPx || gameMap.getSize().x;
+    const radius = metersPerPixel(view.lat, zoom) * (widthPx / 2);
 
-    let circle = hostViewCircles.get(v.playerId);
+    let circle = hostViewCircles.get(view.playerId);
     if (circle) {
-      circle.setLatLng([v.lat, v.lng]);
+      circle.setLatLng([view.lat, view.lng]);
       circle.setRadius(radius);
     } else {
-      const color = viewColor(v.playerId);
-      circle = L.circle([v.lat, v.lng], {
+      const color = viewColor(view.playerId);
+      circle = L.circle([view.lat, view.lng], {
         radius,
         color,
         weight: 2,
@@ -829,10 +829,10 @@
         fillColor: color,
         fillOpacity: 0.12,
       }).addTo(gameMap);
-      hostViewCircles.set(v.playerId, circle);
+      hostViewCircles.set(view.playerId, circle);
     }
-    if (circle.getTooltip()) circle.setTooltipContent(escapeHtml(v.name));
-    else circle.bindTooltip(escapeHtml(v.name), { direction: 'center' });
+    if (circle.getTooltip()) circle.setTooltipContent(escapeHtml(view.name));
+    else circle.bindTooltip(escapeHtml(view.name), { direction: 'center' });
     // Keep the player's search area in view (same as pins): only pan when
     // the player has jumped outside the current viewport.
     if (!gameMap.getBounds().contains(circle.getLatLng())) {
@@ -845,10 +845,10 @@
     const link = location.origin + '/r/' + state.uuid;
     const linkEl = document.getElementById('share-link');
     if (linkEl) linkEl.textContent = link;
-    const btn = document.getElementById('copy-link');
-    if (btn) btn.addEventListener('click', async () => {
+    const copyButton = document.getElementById('copy-link');
+    if (copyButton) copyButton.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(link); toast('Link copied!'); }
-      catch (e) { toast(link); }
+      catch (error) { toast(link); }
     });
   }
 

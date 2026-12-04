@@ -21,12 +21,12 @@ class CleanupOldPhotos extends Command
      */
     protected $description = 'Delete photo uploads of outdated rounds (finished or unlimited, older than a week)';
 
-    public function handle(RoundService $rounds): int
+    public function handle(RoundService $roundService): int
     {
-        $count = $rounds->cleanupOldPhotos();
+        $removedCount = $roundService->cleanupOldPhotos();
 
-        if ($count > 0) {
-            $this->info("Removed {$count} outdated photo upload(s).");
+        if ($removedCount > 0) {
+            $this->info("Removed {$removedCount} outdated photo upload(s).");
         }
 
         return self::SUCCESS;

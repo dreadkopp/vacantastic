@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\RoundStatus;
 use App\Models\Player;
 use App\Models\Room;
 use App\Models\Round;
@@ -37,13 +38,13 @@ class CumulativeScoreTest extends TestCase
      *
      * @param  array<int, array{0: Player, 1: float, 2: float}>  $guesses
      */
-    private function playRound(float $targetLat, float $targetLng, array $guesses): Round
+    protected function playRound(float $targetLat, float $targetLng, array $guesses): Round
     {
         $round = $this->room->rounds()->create([
             'target_lat' => $targetLat,
             'target_lng' => $targetLng,
             'duration' => 300,
-            'status' => 'playing',
+            'status' => RoundStatus::PLAYING,
             'started_at' => now(),
             'ends_at' => now()->addMinutes(5),
         ]);
@@ -104,14 +105,13 @@ class CumulativeScoreTest extends TestCase
             [$this->bob, 10.0, 20.0],
         ]);
 
-        $players = $this->withHeader('X-Player-Token', $this->host->token)
+        $playersById = $this->withHeader('X-Player-Token', $this->host->token)
             ->getJson("/api/rooms/{$this->room->uuid}/state")
-            ->json('players');
-
-        $byId = collect($players)->keyBy('id');
-        $this->assertSame(10000, $byId[$this->alice->id]['totalScore']);
-        $this->assertSame(5000, $byId[$this->bob->id]['totalScore']);
-        $this->assertSame(0, $byId[$this->host->id]['totalScore']);
+            ->collect('players')
+            ->keyBy('id');
+        $this->assertSame(10000, $playersById[$this->alice->id]['totalScore']);
+        $this->assertSame(5000, $playersById[$this->bob->id]['totalScore']);
+        $this->assertSame(0, $playersById[$this->host->id]['totalScore']);
     }
 
     public function test_a_player_who_never_guesses_contributes_zero(): void
@@ -120,7 +120,7 @@ class CumulativeScoreTest extends TestCase
             'target_lat' => 48.0,
             'target_lng' => 11.0,
             'duration' => 300,
-            'status' => 'playing',
+            'status' => RoundStatus::PLAYING,
             'started_at' => now(),
             'ends_at' => now()->addMinutes(5),
         ]);

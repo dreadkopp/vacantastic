@@ -13,9 +13,7 @@ class RoundGuessSubmitted implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
-    public function __construct(public Round $round)
-    {
-    }
+    public function __construct(public Round $round) {}
 
     public function broadcastOn(): Channel
     {
@@ -27,6 +25,9 @@ class RoundGuessSubmitted implements ShouldBroadcastNow
         return 'round.guess-submitted';
     }
 
+    /**
+     * @return array{roundId: int, submitted: int, total: int}
+     */
     public function broadcastWith(): array
     {
         // No coordinates — anti-cheat. Just the running tally.

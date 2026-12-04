@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
@@ -26,11 +27,13 @@ class Room extends Model
         'default_duration' => 'int',
     ];
 
+    /** @return HasMany<Round, $this> */
     public function rounds(): HasMany
     {
         return $this->hasMany(Round::class, 'room_uuid', 'uuid');
     }
 
+    /** @return HasMany<Player, $this> */
     public function players(): HasMany
     {
         return $this->hasMany(Player::class, 'room_uuid', 'uuid');
@@ -46,10 +49,10 @@ class Room extends Model
     public function totalScores(): Collection
     {
         return Guess::query()
-            ->whereHas('round', fn ($q) => $q->where('room_uuid', $this->uuid))
+            ->whereHas('round', fn (Builder $roundQuery): Builder => $roundQuery->where('room_uuid', $this->uuid))
             ->selectRaw('player_id, SUM(score) as total')
             ->groupBy('player_id')
             ->pluck('total', 'player_id')
-            ->map(fn ($total) => (int) $total);
+            ->map(fn (mixed $total): int => (int) $total);
     }
 }

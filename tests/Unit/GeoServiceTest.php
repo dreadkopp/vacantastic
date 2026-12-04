@@ -8,21 +8,24 @@ use Tests\TestCase;
 
 class GeoServiceTest extends TestCase
 {
-    private GeoService $geo;
+    private GeoService $geoService;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->geo = new GeoService;
+        $this->geoService = new GeoService;
     }
 
     #[DataProvider('scoreRampProvider')]
     public function test_score_ramp(float $meters, int $expected): void
     {
-        $this->assertSame($expected, $this->geo->scoreForDistance($meters));
+        $this->assertSame($expected, $this->geoService->scoreForDistance($meters));
     }
 
+    /**
+     * @return array<string, array{float, int}>
+     */
     public static function scoreRampProvider(): array
     {
         return [
@@ -41,6 +44,6 @@ class GeoServiceTest extends TestCase
 
     public function test_score_never_negative(): void
     {
-        $this->assertGreaterThanOrEqual(0, $this->geo->scoreForDistance(-1000.0));
+        $this->assertGreaterThanOrEqual(0, $this->geoService->scoreForDistance(-1000.0));
     }
 }
